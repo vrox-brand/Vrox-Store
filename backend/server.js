@@ -25,17 +25,7 @@ app.use(express.json({ limit: '100kb' }));
 
 const VALID_STATES = new Set(['Andhra Pradesh','Arunachal Pradesh','Assam','Bihar','Chhattisgarh','Goa','Gujarat','Haryana','Himachal Pradesh','Jharkhand','Karnataka','Kerala','Madhya Pradesh','Maharashtra','Manipur','Meghalaya','Mizoram','Nagaland','Odisha','Punjab','Rajasthan','Sikkim','Tamil Nadu','Telangana','Tripura','Uttar Pradesh','Uttarakhand','West Bengal','Andaman and Nicobar Islands','Chandigarh','Dadra and Nagar Haveli and Daman and Diu','Delhi','Jammu and Kashmir','Ladakh','Lakshadweep','Puducherry']);
 
-const CATALOG = {
-  '1': { name: "Boy's Crew Neck T-Shirt", price: 349, variants: [
-    ['White','13Yrs','BRnHs-Wh-13Yrs'],['SkyBlue','13Yrs','BRnHs-Sb-13Yrs'],['Bottle Green','13Yrs','BRnHs-Gn-13Yrs'],['Royal Blue','13Yrs','BRnHs-Rb-13Yrs'],['Petrol Blue','13Yrs','BRnHs-pb-13Yrs'],['Mustard Yellow','13Yrs','BRnHs-MYl-13Yrs']] },
-  '2': { name: 'Unisex Classic Crew T-Shirt — Chrome Crown', price: 599, variants: [['Black','XS','MRnHs-Bk-XS']] },
-  '3': { name: "Unisex Classic Crew T-Shirt — Don't Forget to Smile", price: 649, variants: [['Black','XS','MRnHs-Bk-XS']] },
-  '4': { name: 'Unisex Raglan T-Shirt', price: 849, variants: [
-    ['Black Charcoal Melange','S','MRgFs-BkCm-S'],['Black Charcoal Melange','M','MRgFs-BkCm-M'],['Black Charcoal Melange','L','MRgFs-BkCm-L'],['Black Charcoal Melange','XL','MRgFs-BkCm-XL'],
-    ['Black White','S','MRgFs-BkWh-S'],['Black White','M','MRgFs-BkWh-M'],['Black White','L','MRgFs-BkWh-L'],['Black White','XL','MRgFs-BkWh-XL']] },
-  '5': { name: 'Unisex Acid Washed Oversized Tee', price: 899, variants: [
-    ['Black','S','UAOsMrnhs-Bk-S'],['Black','M','UAOsMrnhs-Bk-M'],['Black','L','UAOsMrnhs-Bk-L'],['Black','XL','UAOsMrnhs-Bk-XL'],['Black','XXL','UAOsMrnhs-Bk-XXL']] }
-};
+const CATALOG = {};
 
 async function requireUser(req, res, next) {
   try {
