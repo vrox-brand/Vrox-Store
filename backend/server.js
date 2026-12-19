@@ -237,8 +237,11 @@ app.post('/api/payments/webhook', async (req, res) => {
       .update({ payment_status: 'PAID', paid_at: order.paid_at || new Date().toISOString(), updated_at: new Date().toISOString() })
       .eq('order_id', orderId).neq('payment_status', 'PAID');
     if (paidError) throw paidError;
-    // Keep fulfilment safely disabled during setup; paid sandbox orders remain unsubmitted.
-    if (process.env.QIKINK_ENABLED !== 'true') return res.status(200).send('Payment verified; Qikink fulfilment is disabled.');
+    // Use the mode-specific switch: sandbox orders must never depend on the live fulfilment flag.
+    const qikinkSubmissionEnabled = process.env.QIKINK_SANDBOX_MODE === 'true'
+      ? process.env.QIKINK_SANDBOX_ENABLED === 'true'
+      : process.env.QIKINK_ENABLED === 'true';
+    if (!qikinkSubmissionEnabled) return res.status(200).send('Payment verified; Qikink fulfilment is disabled.');
     // Claim the order before calling Qikink so duplicate webhooks cannot submit it twice.
     const { data: claimed, error: claimError } = await supabase.from('vrox_orders').update({ fulfillment_status: 'SUBMITTING' }).eq('order_id', orderId).eq('fulfillment_status', 'NOT_SUBMITTED').select('*').maybeSingle();
     if (claimError) throw claimError;
