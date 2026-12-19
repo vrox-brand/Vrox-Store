@@ -112,7 +112,7 @@ rowOf('Kids Collection',P.filter(p=>p.g=='kids'),'kids')+rowOf('Teens Collection
 const VIEWS={all:['All Categories',p=>true],kids:['Kids',p=>p.g=='kids'],teens:['Teens',p=>p.g=='teens'],adults:['Adults',p=>p.g=='adults'],tshirts:['T-Shirts',p=>!p.o],oversized:['Oversized T-Shirts',p=>p.o],new:['New Arrivals',p=>p.isNew],best:['Best Sellers',p=>p.best],offers:['Offers',p=>p.mrp>p.price],search:['Search results',p=>true]};
 function filtered(v){const f=S.f,q=S.q.toLowerCase();let l=P.filter(VIEWS[v][1]);
 if(v=='search')l=l.filter(p=>(p.name+' '+GRP[p.g]+' '+(p.o?'oversized':'t-shirt')+' '+p.cols.map(c=>c[0]).join(' ')).toLowerCase().includes(q));
-if(v==='all'||v==='search')l=l.filter(p=>(!f.g.length||f.g.includes(p.g))&&(!f.t.length||f.t.includes(p.o?'o':'r'))&&(!f.c.length||p.cols.some(c=>f.c.includes(c[0])))&&(!f.s.length||p.sizes.some(s=>f.s.includes(s)))&&p.price<=f.max);
+if(v==='all'||v==='search')l=l.filter(p=>(!f.g.length||f.g.includes(p.g))&&(!f.t.length||f.t.includes(p.o?'o':'r'))&&(!f.c.length||p.cols.some(c=>f.c.includes(c[0])))&&(!f.s.length||p.sizes.some(s=>f.s.includes(displaySize(p,s))))&&p.price<=f.max);
 const so={price1:(a,b)=>a.price-b.price,price2:(a,b)=>b.price-a.price,new:(a,b)=>b.id-a.id,pop:(a,b)=>b.pop-a.pop};return so[S.sort]?l.sort(so[S.sort]):l}
 const chk=(k,v,l)=>`<label><input type="checkbox" data-f="${k}" value="${v}" ${S.f[k].includes(v)?'checked':''}> ${l||v}</label>`;
 function shop(v){const l=filtered(v),all=[...new Set(Object.values(SZ).flat())],showFilters=v==='all'||v==='search';
