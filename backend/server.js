@@ -70,7 +70,7 @@ app.get('/health', (_req, res) => res.json({ ok: true, service: 'vrox-api' }));
 app.post('/api/checkout/create', requireUser, async (req, res, next) => {
   try {
     if (!process.env.CASHFREE_APP_ID || !process.env.CASHFREE_SECRET_KEY) return res.status(503).json({ error: 'Secure payments are not activated yet.' });
-    if (process.env.QIKINK_ENABLED !== 'true' || !process.env.QIKINK_CLIENT_ID || !process.env.QIKINK_CLIENT_SECRET) return res.status(503).json({ error: 'Checkout is not open yet because live fulfilment is not fully configured.' });
+    // Checkout can be tested with Cashfree sandbox while Qikink remains disabled. No order is sent to fulfilment unless QIKINK_ENABLED=true.
     const { items, customer } = req.body || {};
     if (!Array.isArray(items) || !items.length || items.length > 20) return res.status(400).json({ error: 'Your cart is empty or invalid.' });
     const c = customer || {};
@@ -164,6 +164,8 @@ app.post('/api/payments/webhook', async (req, res) => {
     if (order.payment_status === 'PAID' && order.fulfillment_status !== 'NOT_SUBMITTED') return res.status(200).send('Already processed');
     const { error: paidError } = await supabase.from('vrox_orders').update({ payment_status: 'PAID', paid_at: new Date().toISOString() }).eq('order_id', orderId).eq('payment_status', 'PENDING');
     if (paidError) throw paidError;
+    // Keep fulfilment safely disabled during setup; paid sandbox orders remain unsubmitted.
+    if (process.env.QIKINK_ENABLED !== 'true') return res.status(200).send('Payment verified; Qikink fulfilment is disabled.');
     // Claim the order before calling Qikink so duplicate webhooks cannot submit it twice.
     const { data: claimed, error: claimError } = await supabase.from('vrox_orders').update({ fulfillment_status: 'SUBMITTING' }).eq('order_id', orderId).eq('fulfillment_status', 'NOT_SUBMITTED').select('*').maybeSingle();
     if (claimError) throw claimError;
