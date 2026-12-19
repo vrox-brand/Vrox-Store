@@ -132,29 +132,83 @@ app.post('/api/checkout/create', requireUser, async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
-async function getQikinkToken() {
-  const secret = process.env.QIKINK_CLIENT_SECRET;
+let qikinkTokenCache = null;
+let qikinkTokenExpiry = 0;
+function qikinkConfig() {
+  const sandbox = process.env.QIKINK_SANDBOX_MODE === 'true';
   const clientId = process.env.QIKINK_CLIENT_ID;
-  if (!secret || !clientId) throw new Error('Qikink live API credentials are not configured.');
-  const form = new URLSearchParams({ ClientId: clientId, client_secret: secret });
-  const r = await fetch('https://api.qikink.com/api/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: form });
+  const secret = sandbox ? process.env.QIKINK_SANDBOX_SECRET : process.env.QIKINK_CLIENT_SECRET;
+  const baseUrl = sandbox ? 'https://sandbox.qikink.com' : 'https://api.qikink.com';
+  if (!clientId || !secret) throw new Error(sandbox ? 'Qikink sandbox credentials are not configured.' : 'Qikink live credentials are not configured.');
+  return { sandbox, clientId, secret, baseUrl };
+}
+async function getQikinkToken(forceRefresh = false) {
+  const config = qikinkConfig();
+  if (!forceRefresh && qikinkTokenCache && Date.now() < qikinkTokenExpiry) return qikinkTokenCache;
+  const form = new URLSearchParams({ ClientId: config.clientId, client_secret: config.secret });
+  const r = await fetch(`${config.baseUrl}/api/token`, {
+    method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: form, signal: AbortSignal.timeout(15000)
+  });
   const data = await r.json().catch(() => ({}));
-  if (!r.ok || !data.Accesstoken) throw new Error(data.message || 'Could not authenticate with Qikink.');
-  return data.Accesstoken;
+  if (!r.ok || !data.Accesstoken) throw new Error(data.message || data.error || `Qikink authentication failed (${r.status}).`);
+  qikinkTokenCache = data.Accesstoken;
+  qikinkTokenExpiry = Date.now() + ((Number(data.expires_in) || 3600) - 300) * 1000;
+  return qikinkTokenCache;
 }
 async function submitToQikink(order) {
-  if (process.env.QIKINK_ENABLED !== 'true') throw new Error('Qikink live order submission is disabled until the account is approved and credentials are configured.');
+  const sandbox = process.env.QIKINK_SANDBOX_MODE === 'true';
+  if (sandbox ? process.env.QIKINK_SANDBOX_ENABLED !== 'true' : process.env.QIKINK_ENABLED !== 'true') {
+    throw new Error(sandbox ? 'Qikink sandbox order submission is disabled.' : 'Qikink live order submission is disabled.');
+  }
+  const config = qikinkConfig();
   const token = await getQikinkToken();
+  let lineItems;
+  if (sandbox) {
+    const designLink = process.env.QIKINK_SANDBOX_DESIGN_LINK;
+    const mockupLink = process.env.QIKINK_SANDBOX_MOCKUP_LINK || designLink;
+    const printTypeId = Number(process.env.QIKINK_SANDBOX_PRINT_TYPE_ID || '5');
+    if (!designLink || !/^https:\/\//i.test(designLink) || !mockupLink || !/^https:\/\//i.test(mockupLink) || !Number.isInteger(printTypeId)) {
+      throw new Error('Qikink sandbox design/mockup URLs and a valid print type ID must be configured before test orders.');
+    }
+    lineItems = order.items.map(x => ({
+      search_from_my_products: 0, sku: x.qikink_sku, quantity: String(x.quantity), price: String(x.unit_price),
+      print_type_id: printTypeId,
+      designs: [{
+        design_code: `VROXTEST${String(x.product_id).replace(/[^a-z0-9]/gi, '').slice(0, 8)}`,
+        width_inches: process.env.QIKINK_SANDBOX_DESIGN_WIDTH || '10',
+        height_inches: process.env.QIKINK_SANDBOX_DESIGN_HEIGHT || '10',
+        placement_sku: process.env.QIKINK_SANDBOX_PLACEMENT_SKU || 'fr',
+        design_link: designLink, mockup_link: mockupLink
+      }]
+    }));
+  } else {
+    lineItems = order.items.map(x => ({
+      search_from_my_products: 1, sku: x.qikink_sku, quantity: String(x.quantity), price: String(x.unit_price)
+    }));
+  }
   const qikinkPayload = {
-    order_number: order.qikink_order_number,
+    order_number: String(order.qikink_order_number).slice(0, 15),
     qikink_shipping: '1', gateway: 'Prepaid',
     total_order_value: String(order.items.reduce((sum, x) => sum + x.unit_price * x.quantity, 0)),
-    line_items: order.items.map(x => ({ search_from_my_products: 1, sku: x.qikink_sku, quantity: String(x.quantity), price: String(x.unit_price) })),
+    line_items: lineItems,
     shipping_address: order.shipping_address
   };
-  const r = await fetch('https://api.qikink.com/api/order/create', { method: 'POST', headers: { ClientId: process.env.QIKINK_CLIENT_ID, Accesstoken: token, 'Content-Type': 'application/json' }, body: JSON.stringify(qikinkPayload) });
-  const data = await r.json().catch(() => ({}));
-  if (!r.ok || !(String(data.status_code) === '200' || data.order_id)) throw new Error(data.message || data.error || `Qikink returned ${r.status}`);
+  const send = async accessToken => fetch(`${config.baseUrl}/api/order/create`, {
+    method: 'POST',
+    headers: { ClientId: config.clientId, Accesstoken: accessToken, 'Content-Type': 'application/json' },
+    body: JSON.stringify(qikinkPayload), signal: AbortSignal.timeout(20000)
+  });
+  let r = await send(token);
+  let data = await r.json().catch(() => ({}));
+  if (r.status === 401) {
+    const refreshed = await getQikinkToken(true);
+    r = await send(refreshed);
+    data = await r.json().catch(() => ({}));
+  }
+  if (!r.ok || !(String(data.status_code) === '200' || data.order_id)) {
+    throw new Error(data.message || data.error || `Qikink returned ${r.status}`);
+  }
   return String(data.order_id);
 }
 
