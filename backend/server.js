@@ -75,7 +75,7 @@ app.post('/api/checkout/create', requireUser, async (req, res, next) => {
     const c = customer || {};
     const phone = String(c.phone || '').replace(/\D/g, '');
     const pin = String(c.pin || '');
-    if (!c.name || !/^[6-9]\d{9}$/.test(phone) || !/^\S+@\S+\.\S+$/.test(c.email || '') || !c.address1 || !c.area || !c.city || !VALID_STATES.has(c.state) || !/^[1-9]\d{5}$/.test(pin)) return res.status(400).json({ error: 'Please complete all delivery details correctly.' });
+    if (!c.name || !/^[6-9]\d{9}$/.test(phone) || !/^\S+@\S+\.\S+$/.test(c.email || '') || !c.address1 || !c.city || !VALID_STATES.has(c.state) || !/^[1-9]\d{5}$/.test(pin)) return res.status(400).json({ error: 'Please complete all delivery details correctly.' });
 
     const normalized = [];
     for (const item of items) {
@@ -93,7 +93,7 @@ app.post('/api/checkout/create', requireUser, async (req, res, next) => {
     const orderId = makeOrderId();
     const orderNumber = `VX${crypto.randomBytes(6).toString('hex')}`.slice(0, 14).toUpperCase();
     const name = splitName(c.name);
-    const shippingAddress = { ...name, address1: String(c.address1).slice(0, 90), address2: String(c.area).slice(0, 90), city: String(c.city), province: String(c.state), zip: pin, country_code: 'IN', phone, email: String(c.email).toLowerCase() };
+    const shippingAddress = { ...name, address1: String(c.address1).slice(0, 90), address2: String(c.area || '').slice(0, 90), city: String(c.city), province: String(c.state), zip: pin, country_code: 'IN', phone, email: String(c.email).toLowerCase() };
 
     const { error: insertError } = await supabase.from('vrox_orders').insert({
       user_id: req.user.id, order_id: orderId, qikink_order_number: orderNumber,
