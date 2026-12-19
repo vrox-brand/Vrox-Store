@@ -1,0 +1,8 @@
+{
+  "name": "vrox-test-payment-backend",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@netlify/blobs": "^9.1.2"
+  }
+}
