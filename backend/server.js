@@ -55,9 +55,17 @@ function cashfreeHeaders() {
   return { 'x-client-id': process.env.CASHFREE_APP_ID, 'x-client-secret': process.env.CASHFREE_SECRET_KEY, 'x-api-version': API_VERSION, 'Content-Type': 'application/json', Accept: 'application/json' };
 }
 async function cashfreeRequest(path, options = {}) {
-  const response = await fetch(`${cashfreeBase()}${path}`, { ...options, headers: { ...cashfreeHeaders(), ...(options.headers || {}) } });
+  const response = await fetch(`${cashfreeBase()}${path}`, {
+    ...options,
+    signal: options.signal || AbortSignal.timeout(15000),
+    headers: { ...cashfreeHeaders(), ...(options.headers || {}) }
+  });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.message || data.type || `Payment provider returned ${response.status}`);
+  if (!response.ok) {
+    const err = new Error(data.message || data.type || `Payment provider returned ${response.status}`);
+    err.status = response.status >= 400 && response.status < 500 ? 502 : 503;
+    throw err;
+  }
   return data;
 }
 function money(n) { return Number(n).toFixed(2); }
@@ -102,15 +110,25 @@ app.post('/api/checkout/create', requireUser, async (req, res, next) => {
     });
     if (insertError) throw insertError;
 
-    const payment = await cashfreeRequest('/orders', { method: 'POST', body: JSON.stringify({
-      order_id: orderId, order_amount: amount, order_currency: 'INR',
-      customer_details: { customer_id: `vx_${req.user.id.slice(0, 32)}`, customer_name: String(c.name).slice(0, 100), customer_email: String(c.email).toLowerCase(), customer_phone: phone },
-      order_meta: { return_url: `${process.env.FRONTEND_ORIGIN}/?payment_return=1&order_id=${encodeURIComponent(orderId)}`, notify_url: `${process.env.BACKEND_PUBLIC_URL}/api/payments/webhook` },
-      order_note: 'VROX clothing order'
-    }) });
-    const { error: updateError } = await supabase.from('vrox_orders').update({ cashfree_payment_session_id: payment.payment_session_id }).eq('order_id', orderId);
-    if (updateError) throw updateError;
-    res.json({ orderId, paymentSessionId: payment.payment_session_id, paymentMode: 'sandbox' });
+    try {
+      const payment = await cashfreeRequest('/orders', { method: 'POST', body: JSON.stringify({
+        order_id: orderId, order_amount: amount, order_currency: 'INR',
+        customer_details: { customer_id: `vx_${req.user.id.slice(0, 32)}`, customer_name: String(c.name).slice(0, 100), customer_email: String(c.email).toLowerCase(), customer_phone: phone },
+        order_meta: { return_url: `${process.env.FRONTEND_ORIGIN}/?payment_return=1&order_id=${encodeURIComponent(orderId)}`, notify_url: `${process.env.BACKEND_PUBLIC_URL}/api/payments/webhook` },
+        order_note: 'VROX clothing order'
+      }) });
+      if (!payment.payment_session_id) throw new Error('Payment provider did not return a checkout session.');
+      const { error: updateError } = await supabase.from('vrox_orders')
+        .update({ cashfree_payment_session_id: payment.payment_session_id, updated_at: new Date().toISOString() })
+        .eq('order_id', orderId);
+      if (updateError) throw updateError;
+      res.json({ orderId, paymentSessionId: payment.payment_session_id, paymentMode: 'sandbox' });
+    } catch (paymentError) {
+      await supabase.from('vrox_orders')
+        .update({ payment_status: 'FAILED', updated_at: new Date().toISOString() })
+        .eq('order_id', orderId).eq('payment_status', 'PENDING');
+      throw paymentError;
+    }
   } catch (e) { next(e); }
 });
 
@@ -161,7 +179,9 @@ app.post('/api/payments/webhook', async (req, res) => {
     if (error || !order) return res.status(404).send('Order not found');
     if (Number(verified.order_amount) !== Number(order.total_amount) || verified.order_currency !== 'INR') return res.status(400).send('Amount mismatch');
     if (order.payment_status === 'PAID' && order.fulfillment_status !== 'NOT_SUBMITTED') return res.status(200).send('Already processed');
-    const { error: paidError } = await supabase.from('vrox_orders').update({ payment_status: 'PAID', paid_at: new Date().toISOString() }).eq('order_id', orderId).eq('payment_status', 'PENDING');
+    const { error: paidError } = await supabase.from('vrox_orders')
+      .update({ payment_status: 'PAID', paid_at: order.paid_at || new Date().toISOString(), updated_at: new Date().toISOString() })
+      .eq('order_id', orderId).neq('payment_status', 'PAID');
     if (paidError) throw paidError;
     // Keep fulfilment safely disabled during setup; paid sandbox orders remain unsubmitted.
     if (process.env.QIKINK_ENABLED !== 'true') return res.status(200).send('Payment verified; Qikink fulfilment is disabled.');
@@ -194,15 +214,55 @@ app.get('/api/orders', requireUser, async (req, res, next) => {
 
 app.get('/api/checkout/status/:orderId', requireUser, async (req, res, next) => {
   try {
-    const { data, error } = await supabase.from('vrox_orders').select('order_id,payment_status,fulfillment_status,qikink_order_id,created_at').eq('order_id', req.params.orderId).eq('user_id', req.user.id).maybeSingle();
+    const { data: order, error } = await supabase.from('vrox_orders')
+      .select('order_id,payment_status,fulfillment_status,qikink_order_id,total_amount,currency,created_at')
+      .eq('order_id', req.params.orderId).eq('user_id', req.user.id).maybeSingle();
     if (error) throw error;
-    if (!data) return res.status(404).json({ error: 'Order not found.' });
-    res.json(data);
+    if (!order) return res.status(404).json({ error: 'Order not found.' });
+
+    // Reconcile against Cashfree's server-side order record; never trust the browser redirect.
+    if (order.payment_status !== 'PAID') {
+      const remote = await cashfreeRequest(`/orders/${encodeURIComponent(order.order_id)}`);
+      if (remote.order_currency !== order.currency || Number(remote.order_amount) !== Number(order.total_amount)) {
+        return res.status(409).json({ error: 'Payment amount verification failed. Please contact support.' });
+      }
+      if (remote.order_status === 'PAID') {
+        const { error: updateError } = await supabase.from('vrox_orders')
+          .update({ payment_status: 'PAID', paid_at: new Date().toISOString(), updated_at: new Date().toISOString() })
+          .eq('order_id', order.order_id).neq('payment_status', 'PAID');
+        if (updateError) throw updateError;
+        order.payment_status = 'PAID';
+      } else if (remote.order_status === 'EXPIRED') {
+        const { error: updateError } = await supabase.from('vrox_orders')
+          .update({ payment_status: 'FAILED', updated_at: new Date().toISOString() })
+          .eq('order_id', order.order_id).eq('payment_status', 'PENDING');
+        if (updateError) throw updateError;
+        order.payment_status = 'FAILED';
+      }
+    }
+    delete order.total_amount;
+    delete order.currency;
+    res.json(order);
   } catch (e) { next(e); }
+});
+
+app.get('/ready', async (_req, res) => {
+  try {
+    if (!supabase) return res.status(503).json({ ok: false, database: false });
+    const { error } = await supabase.from('vrox_orders').select('order_id').limit(1);
+    if (error) throw error;
+    const cashfreeConfigured = Boolean(process.env.CASHFREE_APP_ID && process.env.CASHFREE_SECRET_KEY);
+    const qikinkConfigured = Boolean(process.env.QIKINK_CLIENT_ID && process.env.QIKINK_CLIENT_SECRET);
+    res.json({ ok: true, database: true, cashfreeConfigured, qikinkConfigured, qikinkEnabled: process.env.QIKINK_ENABLED === 'true' });
+  } catch (e) {
+    console.error('Readiness check failed:', e.message);
+    res.status(503).json({ ok: false, database: false });
+  }
 });
 
 app.use((err, _req, res, _next) => {
   console.error(err?.message || err);
-  res.status(500).json({ error: err?.message || 'Server error. Please try again.' });
+  const status = Number.isInteger(err?.status) && err.status >= 400 && err.status < 600 ? err.status : 500;
+  res.status(status).json({ error: status === 500 ? 'Server error. Please try again.' : (err?.message || 'The request could not be completed.') });
 });
 app.listen(PORT, '0.0.0.0', () => console.log(`VROX API listening on ${PORT}`));
