@@ -7,9 +7,8 @@ const app = express();
 const PORT = process.env.PORT || 10000;
 const FRONTEND_ORIGIN = process.env.FRONTEND_ORIGIN;
 const API_VERSION = '2025-01-01';
-const cashfreeBase = () => process.env.CASHFREE_ENV === 'production'
-  ? 'https://api.cashfree.com/pg'
-  : 'https://sandbox.cashfree.com/pg';
+// Keep this deployment sandbox-only. Production payments require a separately reviewed adult-managed release.
+const cashfreeBase = () => 'https://sandbox.cashfree.com/pg';
 
 const required = ['SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY'];
 for (const key of required) if (!process.env[key]) console.warn(`Missing environment variable: ${key}`);
@@ -111,7 +110,7 @@ app.post('/api/checkout/create', requireUser, async (req, res, next) => {
     }) });
     const { error: updateError } = await supabase.from('vrox_orders').update({ cashfree_payment_session_id: payment.payment_session_id }).eq('order_id', orderId);
     if (updateError) throw updateError;
-    res.json({ orderId, paymentSessionId: payment.payment_session_id, paymentMode: process.env.CASHFREE_ENV === 'production' ? 'production' : 'sandbox' });
+    res.json({ orderId, paymentSessionId: payment.payment_session_id, paymentMode: 'sandbox' });
   } catch (e) { next(e); }
 });
 
