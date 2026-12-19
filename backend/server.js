@@ -306,8 +306,16 @@ app.get('/ready', async (_req, res) => {
     const { error } = await supabase.from('vrox_orders').select('order_id').limit(1);
     if (error) throw error;
     const cashfreeConfigured = Boolean(process.env.CASHFREE_APP_ID && process.env.CASHFREE_SECRET_KEY);
-    const qikinkConfigured = Boolean(process.env.QIKINK_CLIENT_ID && process.env.QIKINK_CLIENT_SECRET);
-    res.json({ ok: true, database: true, cashfreeConfigured, qikinkConfigured, qikinkEnabled: process.env.QIKINK_ENABLED === 'true' });
+    const qikinkSandboxConfigured = Boolean(process.env.QIKINK_CLIENT_ID && process.env.QIKINK_SANDBOX_SECRET && process.env.QIKINK_SANDBOX_DESIGN_LINK && process.env.QIKINK_SANDBOX_MOCKUP_LINK);
+    const qikinkLiveConfigured = Boolean(process.env.QIKINK_CLIENT_ID && process.env.QIKINK_CLIENT_SECRET);
+    res.json({
+      ok: true, database: true, cashfreeConfigured,
+      qikinkSandboxConfigured,
+      qikinkSandboxEnabled: process.env.QIKINK_SANDBOX_ENABLED === 'true',
+      qikinkLiveConfigured,
+      qikinkLiveEnabled: process.env.QIKINK_ENABLED === 'true',
+      qikinkMode: process.env.QIKINK_SANDBOX_MODE === 'true' ? 'sandbox' : 'live'
+    });
   } catch (e) {
     console.error('Readiness check failed:', e.message);
     res.status(503).json({ ok: false, database: false });
