@@ -180,6 +180,18 @@ app.post('/api/payments/webhook', async (req, res) => {
   } catch (e) { console.error('Webhook processing error:', e.message); return res.status(500).send('Webhook processing failed'); }
 });
 
+app.get('/api/orders', requireUser, async (req, res, next) => {
+  try {
+    const { data, error } = await supabase.from('vrox_orders')
+      .select('order_id,items,total_amount,currency,payment_status,fulfillment_status,qikink_order_id,created_at')
+      .eq('user_id', req.user.id)
+      .order('created_at', { ascending: false })
+      .limit(50);
+    if (error) throw error;
+    res.json({ orders: data || [] });
+  } catch (e) { next(e); }
+});
+
 app.get('/api/checkout/status/:orderId', requireUser, async (req, res, next) => {
   try {
     const { data, error } = await supabase.from('vrox_orders').select('order_id,payment_status,fulfillment_status,qikink_order_id,created_at').eq('order_id', req.params.orderId).eq('user_id', req.user.id).maybeSingle();
