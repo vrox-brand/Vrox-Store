@@ -35,7 +35,7 @@ h1{font-size:22px;margin:24px 0 4px}h2{font-size:18px;margin:0}
 
 .nm{margin-top:8px;font-weight:500}.pr b{font-size:17px}.pr s{color:var(--tx2);margin:0 6px}.pr em{color:var(--g);font-style:normal;font-weight:600}.sub{color:var(--tx2);font-size:12.5px}
 .dots{display:flex;gap:4px;margin:4px 0}.dot{width:12px;height:12px;border-radius:50%;border:1px solid var(--bd);display:inline-block}
-.shop{display:grid;grid-template-columns:220px 1fr;gap:28px;padding-bottom:40px}
+.shop{display:grid;grid-template-columns:220px 1fr;gap:28px;padding-bottom:40px}.shop.no-filters{grid-template-columns:1fr}
 .flt h3{font-size:13px;margin:16px 0 6px}.flt label{display:block;padding:2px 0}.flt{font-size:13px;background:var(--bg);border:1px solid var(--bd);padding:4px 16px 16px;align-self:start}
 .bar{display:flex;justify-content:space-between;align-items:center;margin:0 0 14px;gap:10px}
 select,.in{padding:8px 10px;border:1px solid var(--bd);border-radius:4px;background:var(--bg)}
@@ -180,7 +180,7 @@ else if(a=='rm'){S.cart.splice(i,1);persist();render()}
 else if(a=='code'){const v=$('#cd').value.trim().toUpperCase();if(v=='VROX10'){S.code=v;render();toast('Code applied')}else toast('That code is not valid')}
 else if(a=='fo'){S.fo=!S.fo;render()}else if(a=='reset'){S.f={g:[],s:[],c:[],t:[],max:1200,stock:false};render()}
 else if(a=='nl'){const v=$('#nlm').value;toast(/\S+@\S+\.\S+/.test(v)?'Thanks, you are subscribed (demo)':'Enter a valid email address')}
-else if(a=='addr'){const line=$('#na')?.value.trim()||'',pin=$('#napin')?.value.trim()||'';if(!line||!/^[1-9]\\d{5}$/.test(pin)){toast('Enter an address and valid 6-digit PIN code');return}S.addr.push({line,pin});persist();render();toast('Address saved')}else if(a=='am'){e.preventDefault();S.am=S.am=='up'?'in':'up';render()}else if(a=='out'){if(SB)SB.auth.signOut();S.user=null;persist();render()}});
+else if(a=='addr'){const line=$('#na')?.value.trim()||'',pin=$('#napin')?.value.trim()||'';if(!line||!/^[1-9]\d{5}$/.test(pin)){toast('Enter an address and valid 6-digit PIN code');return}S.addr.push({line,pin});persist();render();toast('Address saved')}else if(a=='am'){e.preventDefault();S.am=S.am=='up'?'in':'up';render()}else if(a=='out'){if(SB)SB.auth.signOut();S.user=null;persist();render()}});
 document.addEventListener('change',e=>{const t=e.target;if(t.dataset.cs!==undefined){const k=+t.dataset.cs,l=S.cart[k];l.s=t.value||null;const o=S.cart.find(x=>x!==l&&x.id==l.id&&x.c==l.c&&x.s&&x.s==l.s);if(o){o.q=Math.min(10,o.q+l.q);S.cart.splice(k,1)}persist();render();return}if(t.dataset.s){S.sort=t.value;render()}else if(t.dataset.f){const k=t.dataset.f;if(k=='max')S.f.max=+t.value;else if(k=='stock')S.f.stock=t.checked;else S.f[k]=t.checked?[...S.f[k],t.value]:S.f[k].filter(x=>x!=t.value);render()}});
 document.addEventListener('click',e=>{const z=e.target.closest('#zm');if(z){const r=z.getBoundingClientRect();z.style.setProperty('--zx',(e.clientX-r.left)/r.width*100+'%');z.style.setProperty('--zy',(e.clientY-r.top)/r.height*100+'%');z.classList.toggle('zin')}});
 document.addEventListener('mousemove',e=>{const z=e.target.closest('#zm');if(z){const r=z.getBoundingClientRect();z.style.setProperty('--zx',(e.clientX-r.left)/r.width*100+'%');z.style.setProperty('--zy',(e.clientY-r.top)/r.height*100+'%')}});
